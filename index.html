@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Mi Vida en Sonora — Beta</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; touch-action: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #18120e; color: #fff; font-family: system-ui, sans-serif; }
+    #c { width: 100vw; height: 100vh; display: block; }
+    #top {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; gap: 8px; pointer-events: none;
+    }
+    .box {
+      background: rgba(16, 12, 10, 0.82); border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 10px; padding: 8px 12px; font-size: 12px; line-height: 1.35;
+    }
+    #joy {
+      position: fixed; left: 20px; bottom: 20px; width: 96px; height: 96px;
+      border-radius: 50%; background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.25);
+    }
+    #knob {
+      position: absolute; left: 28px; top: 28px; width: 40px; height: 40px;
+      border-radius: 50%; background: #f59e0b;
+    }
+    #btns {
+      position: fixed; right: 16px; bottom: 22px;
+      display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: 260px;
+    }
+    button.act {
+      pointer-events: auto; border: none; border-radius: 10px; padding: 10px 12px;
+      background: #d97706; color: #111; font-weight: 800; font-size: 12px;
+    }
+    button.sec { background: #2d241f; color: #fff; border: 1px solid rgba(255,255,255,0.2); }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="top">
+    <div class="box">
+      <div><strong>BETA · MI VIDA EN SONORA</strong></div>
+      <div id="hud">Col. San Luis · C. Pedregal · $0 · A pie</div>
+    </div>
+    <div class="box" id="msg">Explora o entra a 26 C. Pedregal</div>
+  </div>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="btns">
+    <button class="act" id="b-door">ENTRAR / SALIR</button>
+    <button class="act" id="b-work">LAVAR (+$200)</button>
+    <button class="act sec" id="b-car">CARRO ($1500)</button>
+    <button class="act sec" id="b-save">GUARDAR</button>
+  </div>
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    const hud = document.getElementById('hud');
+    const msg = document.getElementById('msg');
+    const joy = document.getElementById('joy');
+    const knob = document.getElementById('knob');
+
+    const save = JSON.parse(localStorage.getItem('mvs_beta_v1') || '{}');
+    const state = {
+      money: Number(save.money || 0),
+      hasCar: Boolean(save.hasCar || false),
+      inCar: false,
+      insideHouse: false,
+      px: Number(save.px ?? 0),
+      py: Number(save.py ?? 90)
+    };
+
+    const joyState = { active: false, id: null, dx: 0, dy: 0 };
+    const keys = {};
+
+    function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
+    addEventListener('resize', resize); resize();
+
+    function syncHud() {
+      const lugar = state.insideHouse ? 'Interior 26 C. Pedregal' : 'Col. San Luis · C. Pedregal';
+      const modo = state.inCar ? 'En troca' : 'A pie';
+      hud.textContent = `${lugar} · $${state.money} · ${modo}`;
+    }
+    syncHud();
+
+    document.getElementById('b-door').onclick = () => {
+      const nearHome = Math.hypot(state.px - 0, state.py - (-40)) < 140 || state.insideHouse;
+      if (!nearHome) { msg.textContent = 'Acércate al portón de 26 C. Pedregal'; return; }
+      state.insideHouse = !state.insideHouse;
+      if (state.insideHouse) { state.inCar = false; state.px = 0; state.py = -115; msg.textContent = 'Dentro de la casa (sala/cochera)'; }
+      else { state.px = 0; state.py = 35; msg.textContent = 'Saliste a C. Pedregal'; }
+      syncHud();
+    };
+
+    document.getElementById('b-work').onclick = () => {
+      state.money += 200;
+      msg.textContent = 'Jale terminado en autolavado (+$200)';
+      syncHud();
+    };
+
+    document.getElementById('b-car').onclick = () => {
+      if (state.hasCar) { state.inCar = !state.inCar; msg.textContent = state.inCar ? 'Subiste a tu troca' : 'Bajaste de la troca'; syncHud(); return; }
+      if (state.money < 1500) { msg.textContent = 'Te faltan $' + (1500 - state.money) + ' para la troca'; return; }
+      state.money -= 1500; state.hasCar = true; state.inCar = true;
+      msg.textContent = 'Compraste una troca en beta';
+      syncHud();
+    };
+
+    document.getElementById('b-save').onclick = () => {
+      localStorage.setItem('mvs_beta_v1', JSON.stringify(state));
+      msg.textContent = 'Beta guardada en este navegador';
+    };
+
+    addEventListener('keydown', e => keys[e.code] = true);
+    addEventListener('keyup', e => keys[e.code] = false);
+
+    joy.addEventListener('pointerdown', e => { joyState.active = true; joyState.id = e.pointerId; joy.setPointerCapture(e.pointerId); moveJoy(e); });
+    joy.addEventListener('pointermove', e => { if (joyState.active && e.pointerId === joyState.id) moveJoy(e); });
+    const endJoy = () => { joyState.active = false; joyState.id = null; joyState.dx = 0; joyState.dy = 0; knob.style.transform = 'translate(0,0)'; };
+    joy.addEventListener('pointerup', endJoy);
+    joy.addEventListener('pointercancel', endJoy);
+
+    function moveJoy(e) {
+      const r = joy.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const maxR = 28;
+      let dx = e.clientX - cx, dy = e.clientY - cy;
+      const d = Math.hypot(dx, dy);
+      if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+      knob.style.transform = `translate(${dx}px,${dy}px)`;
+      const nx = dx / maxR, ny = dy / maxR;
+      joyState.dx = Math.abs(nx) < 0.15 ? 0 : nx;
+      joyState.dy = Math.abs(ny) < 0.15 ? 0 : ny;
+    }
+
+    function loop() {
+      let mx = joyState.dx + (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0);
+      let my = joyState.dy + (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0);
+      const len = Math.hypot(mx, my);
+      if (len > 1) { mx /= len; my /= len; }
+      const spd = state.inCar ? 5.2 : 3.0;
+      state.px += mx * spd;
+      state.py += my * spd;
+
+      ctx.fillStyle = state.insideHouse ? '#3a2f29' : '#241c17';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const ox = canvas.width * 0.5 - state.px;
+      const oy = canvas.height * 0.58 - state.py;
+
+      if (!state.insideHouse) {
+        // C. Pedregal
+        ctx.fillStyle = '#5a4e46';
+        ctx.fillRect(0, oy + 70, canvas.width, 76);
+        ctx.fillStyle = '#e5b84b';
+        ctx.fillRect(0, oy + 106, canvas.width, 4);
+
+        // Fachada inspirada en 26 C. Pedregal
+        ctx.fillStyle = '#c87c62';
+        ctx.fillRect(ox - 150, oy - 130, 300, 120);
+        ctx.fillStyle = '#1d2226';
+        ctx.fillRect(ox - 132, oy - 78, 118, 68);
+        ctx.fillRect(ox + 14, oy - 78, 118, 68);
+        ctx.fillStyle = '#f59e0b';
+        ctx.font = 'bold 13px system-ui';
+        ctx.fillText('26 C. PEDREGAL · COL. SAN LUIS', ox - 115, oy - 142);
+      } else {
+        // Interior simple
+        ctx.fillStyle = '#d6c7b2';
+        ctx.fillRect(ox - 180, oy - 220, 360, 260);
+        ctx.fillStyle = '#6b4423';
+        ctx.fillRect(ox - 110, oy - 180, 120, 42);
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(ox - 70, oy - 210, 90, 14);
+      }
+
+      // Jugador o troca
+      ctx.fillStyle = state.inCar ? '#ef4444' : '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(canvas.width * 0.5, canvas.height * 0.58, state.inCar ? 18 : 12, 0, Math.PI * 2);
+      ctx.fill();
+
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>
